@@ -111,7 +111,7 @@ $$('[data-filter]').forEach(b=>b.onclick=()=>run(async()=>{section='tickets';off
 $('#settings').onclick=()=>{$('#account-info').textContent=user.name+' · '+user.email+' · '+user.role;$('#settings-dialog').showModal()};$('#password-form').onsubmit=e=>{e.preventDefault();run(async()=>{await api('/me/password','POST',Object.fromEntries(new FormData(e.target)));e.target.reset();showLogin();toast('Password updated. Sign in with your new password.')},e.target.querySelector('button.primary'))};
 $('#export').onclick=()=>run(async()=>{const p=query();const r=await fetch('/api/export.xlsx?'+p);if(!r.ok){let e=await r.json();throw Error(e.detail||'Export failed')}const url=URL.createObjectURL(await r.blob());const a=node('a');a.href=url;a.download='SupportDesk-Complaints-'+new Date().toISOString().slice(0,10)+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Excel report downloaded')},$('#export'));
 document.addEventListener('keydown',e=>{if(e.key==='/'&&user&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!$('dialog[open]')){e.preventDefault();$('#filters input').focus()}});
-(async()=>{try{await signedIn(await api('/me'))}catch{showLogin()}})();
+
 
 for (const input of $$('#login input[type=password], #register input[type=password]')) {
   const wrapper = node('span', undefined, 'password-field');
@@ -135,46 +135,59 @@ for (const input of $$('#login input[type=password], #register input[type=passwo
 }
 $('#mobile-logout').onclick = () => $('#logout').click();
 
-let emailChallenge;
 const helpButton = $('#forgot-password');
-let emailDeliveryEnabled = false;
-const emailAvailability = api('/email-auth/availability').then(result => {
-  emailDeliveryEnabled = result.enabled === true;
-  if (emailDeliveryEnabled) helpButton.textContent = 'Forgot password? Sign in with a code';
-}).catch(() => {});
+const resetRequest = $('#email-code-request');
+const resetForm = $('#email-code-verify');
+const resetStatus = $('#email-auth-status');
+const resetDialog = $('#email-auth-dialog');
+const resetToken = new URLSearchParams(location.hash.slice(1)).get('reset');
+if (resetToken) history.replaceState(null, '', location.pathname + location.search);
+
+const emailAvailability = api('/email-auth/availability')
+  .then(result => result.enabled === true)
+  .catch(() => false);
+
 helpButton.onclick = () => run(async () => {
-  await emailAvailability;
-  emailChallenge = null;
-  $('#email-code-verify').reset();
-  $('#email-code-verify').hidden = true;
-  $('#email-code-request').hidden = !emailDeliveryEnabled;
-  $('#email-auth-title').textContent = emailDeliveryEnabled ? 'Sign in with an email code' : 'Sign-in help';
-  $('#email-auth-status').textContent = emailDeliveryEnabled
-    ? 'Enter the email address registered with your account.'
-    : 'Email codes are not available yet. For an existing account, ask your SupportDesk administrator for help resetting access.';
-  $('#email-code-request input').value = $('#login input[name=email]').value;
-  $('#email-auth-dialog').showModal();
+  const enabled = await emailAvailability;
+  resetForm.hidden = true;
+  resetRequest.hidden = !enabled;
+  $('#email-auth-title').textContent = 'Reset your password';
+  resetStatus.textContent = enabled ? 'Enter your registered email address.' :
+    'Email reset is not set up yet. Ask your SupportDesk administrator for help with your account.';
+  resetRequest.elements.email.value = $('#login input[name=email]').value;
+  resetDialog.showModal();
 }, helpButton);
 
-function submitEmailForm(form, submit) {
-  form.onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      try { await submit(Object.fromEntries(new FormData(form))); }
-      catch (error) { $('#email-auth-status').textContent = error.message; }
-    }, form.querySelector('button.primary'));
-  };
+resetRequest.onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    try {
+      await api('/email-auth/reset-link', 'POST', Object.fromEntries(new FormData(resetRequest)));
+      resetStatus.textContent = 'If your account can receive email, check your inbox for a reset link. It expires in 15 minutes.';
+    } catch (error) {
+      resetStatus.textContent = error.message;
+    }
+  }, resetRequest.querySelector('button.primary'));
+};
+resetForm.onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    try {
+      const {password, confirm} = Object.fromEntries(new FormData(resetForm));
+      if (password !== confirm) throw Error('The passwords do not match.');
+      await api('/email-auth/reset-password', 'POST', {token: resetToken, password});
+      resetForm.reset();
+      showLogin();
+      toast('Password updated. Sign in with your new password.');
+    } catch (error) {
+      resetStatus.textContent = error.message;
+    }
+  }, resetForm.querySelector('button.primary'));
+};
+if (resetToken) {
+  $('#email-auth-title').textContent = 'Choose a new password';
+  resetForm.hidden = false;
+  resetDialog.showModal();
 }
-submitEmailForm($('#email-code-request'), async data => {
-  const result = await api('/email-auth/request', 'POST', data);
-  emailChallenge = result.challenge;
-  $('#email-code-verify').reset();
-  $('#email-code-verify').hidden = false;
-  $('#email-auth-status').textContent = 'If this address can receive a code, check its inbox. The code expires in 10 minutes.';
-  $('#email-code-verify input').focus();
-});
-submitEmailForm($('#email-code-verify'), async data => {
-  const account = await api('/email-auth/verify', 'POST', {challenge: emailChallenge, code: data.code});
-  $('#email-auth-dialog').close();
-  await signedIn(account);
-});
+
+if (!resetToken) (async()=>{try{await signedIn(await api('/me'))}catch{showLogin()}})();

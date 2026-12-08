@@ -100,9 +100,6 @@ Real outbound email requires a domain you control and an email delivery provider
 
 Capacity depends on the managed database plan and measured workload, not simply on choosing PostgreSQL. Do not claim production readiness, real customers, or performance figures without operating and measuring the hosted system.
 
-## Email code sign-in
+## Email password reset
 
-Configure `SUPPORTDESK_OTP_SECRET` (at least 32 random characters), `RESEND_API_KEY`,
-and `SUPPORTDESK_EMAIL_FROM` (an address on a verified sender domain) in Vercel.
-Redeploy to apply these settings. Codes expire after ten minutes, have five attempts,
-and are consumed on successful sign-in. The four `@supportdesk.local` logins use passwords.
+Configure `RESEND_API_KEY`, `SUPPORTDESK_EMAIL_FROM` on a verified sender domain, and a random `SUPPORTDESK_OTP_SECRET` of at least 32 characters in Vercel. Redeploy to activate delivery. Use **Forgot password?** with a registered email address. The link expires after 15 minutes and can only be used once. Setting a new password revokes existing sessions. Local `.local` addresses cannot receive email.

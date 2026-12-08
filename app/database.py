@@ -72,3 +72,10 @@ credential_resets = Table(
     "credential_resets", metadata,
     Column("release", String(40), primary_key=True),
 )
+
+password_reset_links = Table(
+    "password_reset_links", metadata,
+    Column("digest", String(64), primary_key=True),
+    Column("user_id", ForeignKey("users.id"), nullable=False, index=True),
+    Column("expires", Integer, nullable=False, index=True),
+)
