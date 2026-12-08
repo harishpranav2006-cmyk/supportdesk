@@ -136,14 +136,26 @@ for (const input of $$('#login input[type=password], #register input[type=passwo
 $('#mobile-logout').onclick = () => $('#logout').click();
 
 let emailChallenge;
-$('#forgot-password').onclick = () => {
+const helpButton = $('#forgot-password');
+let emailDeliveryEnabled = false;
+const emailAvailability = api('/email-auth/availability').then(result => {
+  emailDeliveryEnabled = result.enabled === true;
+  if (emailDeliveryEnabled) helpButton.textContent = 'Forgot password? Sign in with a code';
+}).catch(() => {});
+helpButton.onclick = () => run(async () => {
+  await emailAvailability;
   emailChallenge = null;
-  $('#email-auth-status').textContent = '';
   $('#email-code-verify').reset();
   $('#email-code-verify').hidden = true;
+  $('#email-code-request').hidden = !emailDeliveryEnabled;
+  $('#email-auth-title').textContent = emailDeliveryEnabled ? 'Sign in with an email code' : 'Sign-in help';
+  $('#email-auth-status').textContent = emailDeliveryEnabled
+    ? 'Enter the email address registered with your account.'
+    : 'Email codes are not available yet. For an existing account, ask your SupportDesk administrator for help resetting access.';
   $('#email-code-request input').value = $('#login input[name=email]').value;
   $('#email-auth-dialog').showModal();
-};
+}, helpButton);
+
 function submitEmailForm(form, submit) {
   form.onsubmit = event => {
     event.preventDefault();

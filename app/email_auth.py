@@ -25,6 +25,19 @@ class VerifyRequest(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 
+def email_code_available():
+    return (
+        len(os.environ.get("SUPPORTDESK_OTP_SECRET", "")) >= 32
+        and bool(os.environ.get("RESEND_API_KEY"))
+        and bool(os.environ.get("SUPPORTDESK_EMAIL_FROM"))
+    )
+
+
+@router.get("/availability")
+def availability():
+    return {"enabled": email_code_available()}
+
+
 def configuration():
     keys = tuple(os.environ.get(key) for key in ("SUPPORTDESK_OTP_SECRET", "RESEND_API_KEY", "SUPPORTDESK_EMAIL_FROM"))
     if not all(keys) or len(keys[0]) < 32:
