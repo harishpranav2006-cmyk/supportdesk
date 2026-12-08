@@ -1,5 +1,13 @@
 # SupportDesk
 
+## Try the live site
+
+[Open SupportDesk on Vercel](https://assistflow-beryl.vercel.app/)
+
+Select **Create an account** and choose your email and password to try the customer workspace. You can submit a complaint, open its details, and track its status. Use sample complaint text when testing.
+
+For a staff or administrator walkthrough, request a private demo from the repository owner.
+
 A role-based customer-support workspace built with FastAPI, SQLAlchemy, and vanilla JavaScript. Customers create and track requests, administrators assign agents, and assigned agents manage replies and ticket status.
 
 ## Current features
