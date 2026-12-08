@@ -464,31 +464,70 @@ def export_excel(q:str=Query('',max_length=100),status:Literal['open','in_progre
                  sort:Literal['updated','oldest','priority']='updated',user=Depends(current_user)):
     if user['role'] not in ('agent','admin'): raise HTTPException(403,'Staff access required')
     from io import BytesIO
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
-    # Fetch the complete filtered result, independently of the UI page.
-    result=tickets(q,status,priority,mine,overdue,sort,0,5001,user)
-    if result['total']>5000: raise HTTPException(413,'Narrow your filters to 5,000 tickets or fewer.')
-    book=Workbook();sheet=book.active;sheet.title='Tickets'
-    fields=['id','title','description','status','priority','category','customer_name','assignee_name','created_at','updated_at','due_at']
-    sheet.append(['Ticket ID','Subject','Description','Status','Priority','Category','Customer','Assigned agent','Created (UTC)','Updated (UTC)','Due (UTC)'])
     from datetime import datetime, timezone
-    for item in result['items']:
-        values=[]
-        for key in fields:
-            value=item[key]
-            if key.endswith('_at') and value is not None: value=datetime.fromtimestamp(value,timezone.utc).replace(tzinfo=None)
-            values.append(value)
-        sheet.append(values)
-        for cell in sheet[sheet.max_row]:
-            # Force user content to literal text, never executable Excel formulas.
-            if isinstance(cell.value,str): cell.data_type='s';cell.quotePrefix=True
-            elif isinstance(cell.value,datetime): cell.number_format='yyyy-mm-dd hh:mm'
-    sheet.freeze_panes='A2';sheet.auto_filter.ref=sheet.dimensions
-    for cell in sheet[1]: cell.font=Font(bold=True,color='FFFFFF');cell.fill=PatternFill('solid',fgColor='16324F')
-    for col,width in [('A',12),('B',45),('C',65),('D',18),('E',14),('F',16),('G',24),('H',24),('I',24),('J',24),('K',24)]: sheet.column_dimensions[col].width=width
-    output=BytesIO();book.save(output)
-    return Response(output.getvalue(),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="supportdesk-tickets.xlsx"'})
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Font, PatternFill
+
+    result = tickets(q, status, priority, mine, overdue, sort, 0, 5001, user)
+    if len(result['items']) > 5000 or result['total'] > 5000:
+        raise HTTPException(413, 'Narrow your filters to 5,000 complaints or fewer.')
+    items = result['items']
+    ids = [item['id'] for item in items]
+    book = Workbook()
+    book.remove(book.active)
+
+    def as_utc(value):
+        return datetime.fromtimestamp(value, timezone.utc).replace(tzinfo=None) if value is not None else None
+
+    def write_sheet(name, headers, rows, widths):
+        sheet = book.create_sheet(name)
+        sheet.append(headers)
+        for values in rows:
+            clean = [ILLEGAL_CHARACTERS_RE.sub('', value) if isinstance(value, str) else value for value in values]
+            sheet.append(clean)
+            for cell in sheet[sheet.max_row]:
+                if isinstance(cell.value, str):
+                    cell.data_type = 's'
+                    cell.quotePrefix = True
+                elif isinstance(cell.value, datetime):
+                    cell.number_format = 'yyyy-mm-dd hh:mm:ss'
+        sheet.freeze_panes = 'A2'
+        sheet.auto_filter.ref = sheet.dimensions
+        for cell, width in zip(sheet[1], widths):
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = PatternFill('solid', fgColor='16324F')
+            sheet.column_dimensions[cell.column_letter].width = width
+
+    fields = ('id', 'title', 'description', 'status', 'priority', 'category', 'customer_name',
+              'assignee_name', 'created_at', 'updated_at', 'due_at')
+    write_sheet('Complaints',
+                ['Complaint ID', 'Subject', 'Description', 'Status', 'Priority', 'Category',
+                 'Customer', 'Assigned staff', 'Created (UTC)', 'Updated (UTC)', 'Due (UTC)'],
+                ([as_utc(row[key]) if key.endswith('_at') else row[key] for key in fields] for row in items),
+                [16, 45, 65, 18, 14, 16, 24, 24, 24, 24, 24])
+
+    history_limit = 10000
+    with db() as connection:
+        for name, table, account_column, content_column in (
+            ('Replies', comments, comments.c.author_id, comments.c.body),
+            ('Activity', audit_events, audit_events.c.actor_id, audit_events.c.action),
+        ):
+            statement = (select(table.c.ticket_id, users.c.name, content_column, table.c.created_at)
+                         .select_from(table.join(users, account_column == users.c.id))
+                         .where(table.c.ticket_id.in_(ids)).order_by(table.c.ticket_id, table.c.id)
+                         .limit(history_limit + 1))
+            rows = connection.execute(statement).all()
+            if len(rows) > history_limit:
+                raise HTTPException(413, 'Narrow your filters to export fewer replies and activity events.')
+            write_sheet(name, ['Complaint ID', 'Name', 'Message' if name == 'Replies' else 'Action', 'Time (UTC)'],
+                        ((ticket_id, author, content, as_utc(at)) for ticket_id, author, content, at in rows),
+                        [16, 24, 65, 24])
+
+    output = BytesIO()
+    book.save(output)
+    return Response(output.getvalue(), media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition': 'attachment; filename="supportdesk-complaints.xlsx"'})
 
 @app.post('/api/tickets',status_code=201)
 def create_ticket(data:NewTicket,user=Depends(current_user)):

@@ -86,16 +86,24 @@ class SupportDeskTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/me').status_code,401)
     def test_export_permissions_filters_and_literal_text(self):
         self.assertEqual(self.client.get('/api/export.xlsx').status_code,401)
-        self.ticket()
+        unrelated = self.ticket()
+        self.client.post(f'/api/tickets/{unrelated}/comments', json={'body': 'Exclude this reply'})
         self.assertEqual(self.client.get('/api/export.xlsx').status_code,403)
-        self.client.post('/api/tickets',json={'title':'=HYPERLINK("evil")','description':'+dangerous text'})
+        created = self.client.post('/api/tickets',json={'title':'=HYPERLINK("evil")','description':'+dangerous text'})
+        complaint_id = created.json()['id']
+        self.client.post(f'/api/tickets/{complaint_id}/comments', json={'body': '=Literal reply'})
         from io import BytesIO
         from openpyxl import load_workbook
         for role in ('agent','admin'):
             self.login(role)
             response=self.client.get('/api/export.xlsx?q=HYPERLINK')
             self.assertEqual(response.status_code,200)
-            sheet=load_workbook(BytesIO(response.content)).active
+            book = load_workbook(BytesIO(response.content))
+            self.assertEqual(book.sheetnames, ['Complaints', 'Replies', 'Activity'])
+            self.assertEqual(list(book['Replies'].values)[1][:3], (complaint_id, 'one', '=Literal reply'))
+            self.assertEqual(book['Replies']['C2'].data_type, 's')
+            self.assertTrue(all(row[0] == complaint_id for row in list(book['Activity'].values)[1:]))
+            sheet = book['Complaints']
             self.assertEqual(sheet.max_row,2)
             self.assertEqual(sheet['B2'].data_type,'s')
             self.assertEqual(sheet['B2'].value,'=HYPERLINK("evil")')

@@ -11,7 +11,7 @@ A role-based customer-support workspace built with FastAPI, SQLAlchemy, and vani
 - Ticket assignment, comments, status transitions, and activity history.
 - Search, status and priority filters, pagination, and board view.
 - Priority-based resolution targets, overdue filters, and optimistic concurrency checks.
-- Staff-only Excel export that respects the current filters and protects cells from formula execution.
+- Staff-only Excel export with Complaints, Replies, and Activity sheets. It respects the current filters, excludes credentials, and stores user-entered text as literal cells.
 - Scrypt password hashes, expiring HttpOnly sessions, password changes that revoke sessions, and basic login throttling.
 - SQLite for local development and PostgreSQL support for hosted deployments.
 
@@ -86,7 +86,7 @@ New staff passwords are set by the Employee Manager at account creation and must
 
 ## Production limitations
 
-This is a substantial portfolio application, but it is **not yet a fully production-ready SaaS**. Email delivery and password-reset links, public customer registration, invitation management, file attachments, organization tenancy, distributed rate limiting, automated backup/restore drills, accessibility auditing, load testing, and production monitoring still need implementation and verification.
+This is a substantial portfolio application, but it is **not yet a fully production-ready SaaS**. Email delivery and password-reset links, invitation management, file attachments, organization tenancy, distributed rate limiting, automated backup/restore drills, accessibility auditing, load testing, and production monitoring still need implementation and verification.
 
 Real outbound email requires a domain you control and an email delivery provider. Changing a login identifier to `@supportdesk.local` does not create an inbox or send email.
 
