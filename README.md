@@ -103,3 +103,5 @@ Capacity depends on the managed database plan and measured workload, not simply 
 ## Email password reset
 
 Configure `RESEND_API_KEY`, `SUPPORTDESK_EMAIL_FROM` on a verified sender domain, and a random `SUPPORTDESK_OTP_SECRET` of at least 32 characters in Vercel. Redeploy to activate delivery. Use **Forgot password?** with a registered email address. The link expires after 15 minutes and can only be used once. Setting a new password revokes existing sessions. Local `.local` addresses cannot receive email.
+
+Without a custom domain, use a dedicated Gmail inbox. Set `SUPPORTDESK_GMAIL_ADDRESS` and `SUPPORTDESK_GMAIL_APP_PASSWORD` in Production and redeploy. The app password must be a sensitive variable. Emails are sent from that inbox with the display name **SupportDesk No Reply**.

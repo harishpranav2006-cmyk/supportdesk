@@ -3,6 +3,10 @@ import hashlib
 import hmac
 import os
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr
 import time
 
 import httpx
@@ -20,24 +24,58 @@ class EmailRequest(BaseModel):
     email: str = Field(max_length=254)
 
 
-def email_code_available():
-    return (
-        len(os.environ.get("SUPPORTDESK_OTP_SECRET", "")) >= 32
-        and bool(os.environ.get("RESEND_API_KEY"))
-        and bool(os.environ.get("SUPPORTDESK_EMAIL_FROM"))
-    )
+def mail_settings():
+    gmail = os.environ.get("SUPPORTDESK_GMAIL_ADDRESS", "").strip()
+    app_password = "".join(os.environ.get("SUPPORTDESK_GMAIL_APP_PASSWORD", "").split())
+    if gmail and app_password:
+        return "gmail", gmail, app_password
+    sender = os.environ.get("SUPPORTDESK_EMAIL_FROM")
+    api_key = os.environ.get("RESEND_API_KEY")
+    if sender and api_key:
+        return "resend", sender, api_key
+    return None
+
+
+def reset_secret():
+    return os.environ.get("SUPPORTDESK_OTP_SECRET", "")
 
 
 @router.get("/availability")
 def availability():
-    return {"enabled": email_code_available()}
+    return {"enabled": len(reset_secret()) >= 32 and mail_settings() is not None}
 
 
 def configuration():
-    keys = tuple(os.environ.get(key) for key in ("SUPPORTDESK_OTP_SECRET", "RESEND_API_KEY", "SUPPORTDESK_EMAIL_FROM"))
-    if not all(keys) or len(keys[0]) < 32:
+    secret = reset_secret()
+    settings = mail_settings()
+    if len(secret) < 32 or settings is None:
         raise HTTPException(503, "Email password reset is not configured.")
-    return keys
+    return secret, settings
+
+
+def send_reset_email(settings, recipient, link):
+    provider, sender, credential = settings
+    subject = "Reset your SupportDesk password"
+    body = (
+        f"Open this one-time link within 15 minutes to set a new password:\n{link}\n\n"
+        "If you did not request this reset, ignore this email. Please do not reply."
+    )
+    if provider == "gmail":
+        message = EmailMessage()
+        message["From"] = formataddr(("SupportDesk No Reply", sender))
+        message["To"] = recipient
+        message["Subject"] = subject
+        message.set_content(body)
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=8, context=ssl.create_default_context()) as smtp:
+            smtp.login(sender, credential)
+            smtp.send_message(message)
+        return
+    delivery = httpx.post(
+        "https://api.resend.com/emails", headers={"Authorization": f"Bearer {credential}"},
+        json={"from": sender, "to": [recipient], "subject": subject, "text": body},
+        timeout=8,
+    )
+    delivery.raise_for_status()
 
 
 def digest(secret, challenge, code):
@@ -53,7 +91,7 @@ class ResetPassword(BaseModel):
 def request_reset_link(data: EmailRequest):
     from .database import password_reset_links
 
-    secret, api_key, sender = configuration()
+    secret, settings = configuration()
     email = data.email.strip().lower()
     if "@" not in email or email.rsplit("@", 1)[-1].endswith(".local"):
         return {"ok": True}
@@ -78,14 +116,8 @@ def request_reset_link(data: EmailRequest):
     origin = os.environ.get("SUPPORTDESK_PUBLIC_URL", "https://assistflow-beryl.vercel.app").rstrip("/")
     link = f"{origin}/#reset={token}"
     try:
-        delivery = httpx.post(
-            "https://api.resend.com/emails", headers={"Authorization": f"Bearer {api_key}"},
-            json={"from": sender, "to": [email], "subject": "Reset your SupportDesk password",
-                  "text": f"Open this one-time link within 15 minutes to set a new password:\n{link}\n\nIf you did not request this reset, ignore this email."},
-            timeout=8,
-        )
-        delivery.raise_for_status()
-    except httpx.HTTPError:
+        send_reset_email(settings, email, link)
+    except (httpx.HTTPError, OSError):
         with db() as connection:
             connection.execute(delete(password_reset_links).where(password_reset_links.c.digest == token_digest))
     return {"ok": True}
@@ -96,7 +128,7 @@ def reset_password(data: ResetPassword):
     from .database import login_attempts, password_reset_links
     from .main import hash_password
 
-    secret, _, _ = configuration()
+    secret, _ = configuration()
     token_digest = digest(secret, data.token, "password-reset")
     with db() as connection:
         user_id = connection.execute(delete(password_reset_links).where(
