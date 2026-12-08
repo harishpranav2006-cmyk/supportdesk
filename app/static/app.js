@@ -33,7 +33,26 @@ async function api(path, method = 'GET', data) {
   }
   return body;
 }
-async function run(fn,button){if(button?.disabled)return;if(button)button.disabled=true;try{await fn()}catch(e){toast(e.message,true)}finally{if(button)button.disabled=false}}
+async function run(action, button) {
+  if (button?.disabled) return;
+  const original = button ? [...button.childNodes] : [];
+  if (button) {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    if (button.dataset.busyLabel) button.textContent = button.dataset.busyLabel;
+  }
+  try {
+    await action();
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    if (button) {
+      if (button.dataset.busyLabel) button.replaceChildren(...original);
+      button.removeAttribute('aria-busy');
+      button.disabled = false;
+    }
+  }
+}
 function showLogin(){user=null;$$('dialog[open]').forEach(d=>d.close());$('#workspace').hidden=true;$('#login-view').hidden=false;$('#login').hidden=false;$('#register').hidden=true;$('#login-switch').hidden=false;$('#register-switch').hidden=true;$('#auth-title').textContent='Welcome back.';$('#auth-subtitle').textContent='Sign in and pick up where you left off.';$('#login input[name=password]').value='';$('#register').reset();$('#login-error').textContent='';$('#register-error').textContent='';$('#login input[name=email]').focus()}
 function showRegisterForm(){$('#login').hidden=true;$('#register').hidden=false;$('#login-switch').hidden=true;$('#register-switch').hidden=false;$('#auth-title').textContent='Create your account.';$('#auth-subtitle').textContent='Join SupportDesk and keep your requests in one place.';$('#login-error').textContent='';$('#register-error').textContent='';$('#register input[name=name]').focus()}
 function showLoginForm(){$('#register').hidden=true;$('#login').hidden=false;$('#login-switch').hidden=false;$('#register-switch').hidden=true;$('#auth-title').textContent='Welcome back.';$('#auth-subtitle').textContent='Sign in and pick up where you left off.';$('#register-error').textContent='';$('#login input[name=email]').focus()}
@@ -57,8 +76,8 @@ if(user.role==='admin'){const row=node('div',undefined,'actions'),s=node('select
 if(user.role==='admin'||(user.role==='agent'&&t.assignee_id===user.id)){const row=node('div',undefined,'actions');for(const s of {open:['in_progress'],in_progress:['resolved','open'],resolved:['open']}[t.status]){const b=node('button',s==='in_progress'?'Start working':s==='resolved'?'Mark resolved':'Reopen ticket');b.onclick=()=>run(async()=>{await api(`/tickets/${id}/status`,'PATCH',{status:s,version:t.version});await openTicket(id);await refresh();toast('Ticket moved to '+labels[s].toLowerCase())},b);row.append(b)}d.append(row)}
 d.append(node('h3','Conversation'));for(const c of t.comments){const box=node('div',undefined,'comment');box.append(node('small',`${c.author_name} · ${c.author_role} · ${stamp(c.created_at)}`),node('p',c.body));d.append(box)}if(!t.comments.length)d.append(node('p','Start a conversation. Every detail helps.','muted'));
 if(user.role!=='agent'||t.assignee_id===user.id){const f=node('form'),l=node('label','Your reply'),area=node('textarea');area.required=true;area.maxLength=5000;area.rows=3;area.placeholder='Add an update or ask a question…';l.append(area);const b=node('button','Send reply →','primary');f.append(l,b);f.onsubmit=e=>{e.preventDefault();run(async()=>{await api(`/tickets/${id}/comments`,'POST',{body:area.value});await openTicket(id);await refresh();toast('Reply sent')},b)};d.append(f)}d.append(node('h3','Activity timeline'));for(const a of t.audit)d.append(node('div',`${a.action} · ${a.actor_name} · ${stamp(a.created_at)}`,'activity'));if(!$('#ticket-dialog').open)$('#ticket-dialog').showModal()}
-$('#login').onsubmit=e=>{e.preventDefault();$('#login-error').textContent='';const b=e.target.querySelector('button');run(async()=>{try{await signedIn(await api('/login','POST',Object.fromEntries(new FormData(e.target))));e.target.reset()}catch(err){$('#login-error').textContent=err.message}},b)};
-$('#register').onsubmit=e=>{e.preventDefault();$('#register-error').textContent='';const b=e.target.querySelector('button');run(async()=>{try{await signedIn(await api('/register','POST',Object.fromEntries(new FormData(e.target))));e.target.reset()}catch(err){$('#register-error').textContent=err.message}},b)};
+$('#login').onsubmit=e=>{e.preventDefault();$('#login-error').textContent='';const b=e.target.querySelector('button.primary');run(async()=>{try{await signedIn(await api('/login','POST',Object.fromEntries(new FormData(e.target))));e.target.reset()}catch(err){$('#login-error').textContent=err.message}},b)};
+$('#register').onsubmit=e=>{e.preventDefault();$('#register-error').textContent='';const b=e.target.querySelector('button.primary');run(async()=>{try{await signedIn(await api('/register','POST',Object.fromEntries(new FormData(e.target))));e.target.reset()}catch(err){$('#register-error').textContent=err.message}},b)};
 $('#show-register').onclick=showRegisterForm;
 $('#show-login').onclick=showLoginForm;
 
@@ -93,3 +112,36 @@ $('#settings').onclick=()=>{$('#account-info').textContent=user.name+' · '+user
 $('#export').onclick=()=>run(async()=>{const p=query();const r=await fetch('/api/export.xlsx?'+p);if(!r.ok){let e=await r.json();throw Error(e.detail||'Export failed')}const url=URL.createObjectURL(await r.blob());const a=node('a');a.href=url;a.download='SupportDesk-Complaints-'+new Date().toISOString().slice(0,10)+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Excel report downloaded')},$('#export'));
 document.addEventListener('keydown',e=>{if(e.key==='/'&&user&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!$('dialog[open]')){e.preventDefault();$('#filters input').focus()}});
 (async()=>{try{await signedIn(await api('/me'))}catch{showLogin()}})();
+
+const roleDescriptions = {
+  customer: 'Submit a complaint, reply to staff, and track your case through resolution.',
+  agent: 'See the complaint queue, update your assigned cases, and export filtered reports.',
+  admin: 'Manage assignments, review complaint activity, and export reports across the workspace.'
+};
+$$('[data-role-preview]').forEach(button => {
+  button.addEventListener('click', () => {
+    $$('[data-role-preview]').forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+    $('#role-preview-text').textContent = roleDescriptions[button.dataset.rolePreview];
+  });
+});
+for (const input of $$('#login input[type=password], #register input[type=password]')) {
+  const wrapper = node('span', undefined, 'password-field');
+  input.before(wrapper);
+  wrapper.append(input);
+  const toggle = node('button', 'Show');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-label', 'Show password');
+  toggle.setAttribute('aria-pressed', 'false');
+  toggle.onclick = () => {
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    toggle.textContent = visible ? 'Hide' : 'Show';
+    toggle.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+    toggle.setAttribute('aria-pressed', String(visible));
+  };
+  input.form.addEventListener('reset', () => {
+    if (input.type === 'text') toggle.click();
+  });
+  wrapper.append(toggle);
+}
+$('#mobile-logout').onclick = () => $('#logout').click();
