@@ -113,17 +113,6 @@ $('#export').onclick=()=>run(async()=>{const p=query();const r=await fetch('/api
 document.addEventListener('keydown',e=>{if(e.key==='/'&&user&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!$('dialog[open]')){e.preventDefault();$('#filters input').focus()}});
 (async()=>{try{await signedIn(await api('/me'))}catch{showLogin()}})();
 
-const roleDescriptions = {
-  customer: 'Submit a complaint, reply to staff, and track your case through resolution.',
-  agent: 'See the complaint queue, update your assigned cases, and export filtered reports.',
-  admin: 'Manage assignments, review complaint activity, and export reports across the workspace.'
-};
-$$('[data-role-preview]').forEach(button => {
-  button.addEventListener('click', () => {
-    $$('[data-role-preview]').forEach(option => option.setAttribute('aria-pressed', String(option === button)));
-    $('#role-preview-text').textContent = roleDescriptions[button.dataset.rolePreview];
-  });
-});
 for (const input of $$('#login input[type=password], #register input[type=password]')) {
   const wrapper = node('span', undefined, 'password-field');
   input.before(wrapper);

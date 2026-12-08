@@ -29,11 +29,6 @@
 
 /* Authentication and workspace interaction */
 .login-story { background: radial-gradient(ellipse at 15% 12%, #226365, transparent 55%), linear-gradient(155deg,#0e233c,#153d45); }
-.role-preview { max-width: 31rem; padding: 1rem; margin-top: 1.7rem; border-radius: 1rem; border: 1px solid #ffffff42; background: #07192745; }
-.role-controls { display: flex; gap: .4rem; flex-wrap: wrap; }
-.role-controls button { border-radius: 2rem; background: #183346; border: 1px solid #ffffff44; color: #f1fafa; padding: .5rem .85rem; }
-.role-controls button[aria-pressed="true"] { background: #acf0d7; color: #12333d; border-color: #acf0d7; }
-.role-preview p { color: #e4f4f4; min-height: 3em; margin: .8rem 0 0; }
 .password-field { display: flex; align-items: stretch; gap: .4rem; }
 .password-field input { min-width: 0; flex: 1; }
 .password-field button { padding-inline: .7rem; }
@@ -42,8 +37,12 @@ button[aria-busy="true"] { cursor: progress; }
 .mobile-logout { display: none; }
 @media (max-width: 760px) {
   .mobile-logout { display: inline-flex; }
-  .role-preview { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+.complaint-flow { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; list-style: none; padding: 0; margin: 1.8rem 0 0; color: #d5eded; font-size: .9rem; }
+.complaint-flow li { display: inline-flex; align-items: center; gap: .7rem; }
+.complaint-flow li + li::before { content: ""; width: 1.25rem; border-top: 1px solid #78a2a6; }
+.complaint-flow li:last-child { color: #acf0d7; font-weight: 650; }
