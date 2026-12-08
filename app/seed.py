@@ -1,9 +1,9 @@
 """Explicit account provisioning. No built-in credentials or password resets by default."""
 import os
-from sqlalchemy import select, insert, update
+from sqlalchemy import select, insert, update, delete, text
 
 from .main import db, hash_password, init_db
-from .database import users, employee_profiles, employee_managers
+from .database import users, employee_profiles, employee_managers, sessions, login_attempts, email_codes, credential_resets
 
 ACCOUNTS = [
     ("customer@supportdesk.local", "Harish", "customer", "SUPPORTDESK_CUSTOMER_PASSWORD"),
@@ -25,6 +25,17 @@ def main():
     reset_existing = os.environ.get("SUPPORTDESK_RESET_EXISTING_PASSWORDS") == "true"
     init_db()
     with db() as connection:
+        release = os.environ.get("SUPPORTDESK_RESET_COMMIT") if reset_existing else None
+        if release:
+            if connection.dialect.name == "postgresql":
+                connection.execute(text("SELECT pg_advisory_xact_lock(611, 792)"))
+            completed = connection.execute(select(credential_resets.c.release).where(
+                credential_resets.c.release == release
+            )).first()
+            if completed:
+                print("Credential reset already applied for this commit.")
+                return
+            connection.execute(insert(credential_resets).values(release=release))
         for email, name, role, _env_key in ACCOUNTS:
             existing = connection.execute(
                 select(users.c.id).where(users.c.email == email)
@@ -43,6 +54,10 @@ def main():
                 connection.execute(
                     update(users).where(users.c.id == existing).values(password=password_hash)
                 )
+
+                connection.execute(delete(sessions).where(sessions.c.user_id == existing))
+                connection.execute(delete(login_attempts).where(login_attempts.c.email == email))
+                connection.execute(delete(email_codes).where(email_codes.c.user_id == existing))
 
             if role in ("agent", "admin"):
                 employee_profile = connection.execute(

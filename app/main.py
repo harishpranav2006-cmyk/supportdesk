@@ -615,3 +615,7 @@ def health():
 @app.get('/')
 def index(): return FileResponse(STATIC/'index.html')
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
+
+from .email_auth import router as email_auth_router
+
+app.include_router(email_auth_router)

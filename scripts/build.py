@@ -15,17 +15,10 @@ if os.environ.get("DATABASE_URL"):
         check=True,
     )
 
-if os.environ.get("SUPPORTDESK_BOOTSTRAP_ON_BUILD") == "true":
-    # Install the pinned dependencies into the build environment before importing app.seed.
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-r", str(root / "requirements.txt")],
-        cwd=root,
-        check=True,
-    )
-    subprocess.run(
-        [sys.executable, "-m", "app.seed"],
-        cwd=root,
-        check=True,
-    )
+# Target exactly one Git commit for a credential reset.
+reset_commit = os.environ.get("SUPPORTDESK_RESET_COMMIT")
+if reset_commit and reset_commit == os.environ.get("VERCEL_GIT_COMMIT_SHA"):
+    subprocess.run([sys.executable, "-m", "app.seed"], cwd=root, check=True,
+                   env={**os.environ, "SUPPORTDESK_RESET_EXISTING_PASSWORDS": "true"})
 
 copytree(root / "app/static", root / "public/static", dirs_exist_ok=True)

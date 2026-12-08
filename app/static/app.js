@@ -145,3 +145,35 @@ for (const input of $$('#login input[type=password], #register input[type=passwo
   wrapper.append(toggle);
 }
 $('#mobile-logout').onclick = () => $('#logout').click();
+
+let emailChallenge;
+$('#forgot-password').onclick = () => {
+  emailChallenge = null;
+  $('#email-auth-status').textContent = '';
+  $('#email-code-verify').reset();
+  $('#email-code-verify').hidden = true;
+  $('#email-code-request input').value = $('#login input[name=email]').value;
+  $('#email-auth-dialog').showModal();
+};
+function submitEmailForm(form, submit) {
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      try { await submit(Object.fromEntries(new FormData(form))); }
+      catch (error) { $('#email-auth-status').textContent = error.message; }
+    }, form.querySelector('button.primary'));
+  };
+}
+submitEmailForm($('#email-code-request'), async data => {
+  const result = await api('/email-auth/request', 'POST', data);
+  emailChallenge = result.challenge;
+  $('#email-code-verify').reset();
+  $('#email-code-verify').hidden = false;
+  $('#email-auth-status').textContent = 'If this address can receive a code, check its inbox. The code expires in 10 minutes.';
+  $('#email-code-verify input').focus();
+});
+submitEmailForm($('#email-code-verify'), async data => {
+  const account = await api('/email-auth/verify', 'POST', {challenge: emailChallenge, code: data.code});
+  $('#email-auth-dialog').close();
+  await signedIn(account);
+});

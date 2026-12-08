@@ -58,3 +58,17 @@ def engine_for(url):
             con.execute('PRAGMA foreign_keys=ON')
             con.execute('PRAGMA journal_mode=WAL')
     return engine
+
+email_codes = Table(
+    "email_codes", metadata,
+    Column("id", String(64), primary_key=True),
+    Column("user_id", ForeignKey("users.id"), nullable=False, index=True),
+    Column("digest", String(64), nullable=False),
+    Column("expires", Integer, nullable=False, index=True),
+    Column("attempts", Integer, nullable=False),
+)
+
+credential_resets = Table(
+    "credential_resets", metadata,
+    Column("release", String(40), primary_key=True),
+)
