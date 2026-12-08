@@ -118,6 +118,13 @@ class SupportDeskTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/me/password',json={'current_password':'test-password-123','new_password':'changed-password-123'}).status_code,200)
         self.assertEqual(self.client.get('/api/me').status_code,401)
 
+    def test_complaint_rejects_invalid_text_before_database_write(self):
+        self.login('one')
+        for title, description in [('  x  ', 'Valid description'), ('Valid title', 'bad\x00text')]:
+            response = self.client.post('/api/tickets', json={'title': title, 'description': description})
+            self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.client.get('/api/tickets').json()['total'], 0)
+
     def test_security_headers_and_cross_site_write(self):
         self.assertEqual(self.client.get('/').status_code,200)
         self.assertIn('frame-ancestors',self.client.get('/').headers['content-security-policy'])

@@ -10,8 +10,10 @@ from typing import Literal
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, insert, update, delete, func, or_, case
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeout
+from fastapi.responses import JSONResponse
 from .database import (engine_for, metadata, users, sessions, tickets as ticket_table,
                        comments, audit_events, login_attempts, signup_attempts, employee_profiles, employee_managers, employee_events)
 
@@ -107,6 +109,15 @@ class NewTicket(BaseModel):
     priority:Literal['low','medium','high']='medium'
     category:Literal['general','technical','billing','account']='general'
 
+    @field_validator('title', 'description', mode='before')
+    @classmethod
+    def clean_complaint_text(cls, value):
+        if isinstance(value, str):
+            if '\x00' in value:
+                raise ValueError('Remove invalid characters from this field.')
+            return value.strip()
+        return value
+
 class UpdateTicket(BaseModel):
     status:Literal['open','in_progress','resolved']
     version:int|None=Field(None,ge=1)
@@ -115,6 +126,15 @@ class Assignment(BaseModel):
     version:int|None=Field(None,ge=1)
 class Comment(BaseModel):
     body:str=Field(min_length=1,max_length=5000,pattern=r'\S')
+    @field_validator('body', mode='before')
+    @classmethod
+    def clean_reply(cls, value):
+        if isinstance(value, str):
+            if '\x00' in value:
+                raise ValueError('Remove invalid characters from the reply.')
+            return value.strip()
+        return value
+
 class PasswordChange(BaseModel):
     current_password:str=Field(min_length=1,max_length=256)
     new_password:str=Field(min_length=12,max_length=256)
@@ -136,6 +156,15 @@ def mutate(c,t,data,values):
     expected=data.version if data.version is not None else t['version']
     result=c.execute(update(ticket_table).where(ticket_table.c.id==t['id'],ticket_table.c.version==expected).values(**values,version=ticket_table.c.version+1,updated_at=int(time.time())))
     if result.rowcount!=1: raise HTTPException(409,'This ticket changed. Refresh it and try again.')
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(PoolTimeout)
+async def database_unavailable(request, exc):
+    return JSONResponse(
+        {'detail': 'The database is temporarily unavailable. Check your complaint list before retrying a submission.'},
+        status_code=503,
+        headers={'Cache-Control': 'no-store'},
+    )
 
 @app.middleware('http')
 async def security_headers(request,call_next):

@@ -51,7 +51,7 @@ Index('session_expiry',sessions.c.expires)
 def engine_for(url):
     if url.startswith('postgres://'): url=url.replace('postgres://','postgresql+psycopg://',1)
     if url.startswith('postgresql://'): url=url.replace('postgresql://','postgresql+psycopg://',1)
-    engine=create_engine(url,pool_pre_ping=True,**({'connect_args':{'check_same_thread':False,'timeout':15}} if url.startswith('sqlite:') else {'pool_size':5,'max_overflow':10}))
+    engine=create_engine(url,pool_pre_ping=True,**({'connect_args':{'check_same_thread':False,'timeout':15}} if url.startswith('sqlite:') else {'pool_size':2,'max_overflow':1,'pool_timeout':5,'connect_args':{'connect_timeout':5}}))
     if engine.dialect.name=='sqlite':
         @event.listens_for(engine,'connect')
         def configure(con,_):

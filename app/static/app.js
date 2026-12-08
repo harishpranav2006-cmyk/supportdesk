@@ -7,9 +7,34 @@ const stamp=t=>new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',
 const initials=n=>(n||'?').split(' ').map(s=>s[0]).slice(0,2).join('').toUpperCase();
 const statusBadge=s=>node('span',labels[s],'badge '+s);
 function toast(text,error=false){clearTimeout(toastTimer);$('#toast').textContent=text;$('#toast').className=error?'error-toast':'';$('#toast').hidden=false;toastTimer=setTimeout(()=>$('#toast').hidden=true,error?10000:4500)}
-async function api(path,method='GET',data){const r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json'},...(data!==undefined?{body:JSON.stringify(data)}:{})});let body;try{body=await r.json()}catch{throw Error('The service could not complete the request. Please try again.')}if(!r.ok){if(r.status===401&&path!='/login')showLogin();throw Error(typeof body.detail==='string'?body.detail:'Check the form fields and try again.')}return body}
+function errorMessage(detail) {
+  if (typeof detail === 'string') return detail;
+  if (!Array.isArray(detail) || !detail.length) return 'Check the form fields and try again.';
+  const issue = detail[0];
+  const field = issue.loc?.at(-1);
+  const labels = {title:'Subject', description:'Description', body:'Reply', email:'Email', password:'Password'};
+  return (labels[field] ? labels[field] + ': ' : '') + issue.msg.replace(/^Value error, /, '');
+}
+async function api(path, method = 'GET', data) {
+  let response;
+  try {
+    response = await fetch('/api' + path, {
+      method, headers: {'Content-Type':'application/json'},
+      ...(data !== undefined ? {body: JSON.stringify(data)} : {})
+    });
+  } catch {
+    throw Error(method === 'GET' ? 'Connection lost. Try refreshing.' :
+      'Connection lost. Check whether your update was saved before retrying.');
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && path !== '/login') showLogin();
+    throw Error(errorMessage(body?.detail ?? 'The service could not complete the request. Please try again.'));
+  }
+  return body;
+}
 async function run(fn,button){if(button?.disabled)return;if(button)button.disabled=true;try{await fn()}catch(e){toast(e.message,true)}finally{if(button)button.disabled=false}}
-function showLogin(){user=null;$('dialog[open]').forEach(d=>d.close());$('#workspace').hidden=true;$('#login-view').hidden=false;$('#login').hidden=false;$('#register').hidden=true;$('#login-switch').hidden=false;$('#register-switch').hidden=true;$('#auth-title').textContent='Welcome back.';$('#auth-subtitle').textContent='Sign in and pick up where you left off.';$('#login input[name=password]').value='';$('#register').reset();$('#login-error').textContent='';$('#register-error').textContent='';$('#login input[name=email]').focus()}
+function showLogin(){user=null;$$('dialog[open]').forEach(d=>d.close());$('#workspace').hidden=true;$('#login-view').hidden=false;$('#login').hidden=false;$('#register').hidden=true;$('#login-switch').hidden=false;$('#register-switch').hidden=true;$('#auth-title').textContent='Welcome back.';$('#auth-subtitle').textContent='Sign in and pick up where you left off.';$('#login input[name=password]').value='';$('#register').reset();$('#login-error').textContent='';$('#register-error').textContent='';$('#login input[name=email]').focus()}
 function showRegisterForm(){$('#login').hidden=true;$('#register').hidden=false;$('#login-switch').hidden=true;$('#register-switch').hidden=false;$('#auth-title').textContent='Create your account.';$('#auth-subtitle').textContent='Join SupportDesk and keep your requests in one place.';$('#login-error').textContent='';$('#register-error').textContent='';$('#register input[name=name]').focus()}
 function showLoginForm(){$('#register').hidden=true;$('#login').hidden=false;$('#login-switch').hidden=false;$('#register-switch').hidden=true;$('#auth-title').textContent='Welcome back.';$('#auth-subtitle').textContent='Sign in and pick up where you left off.';$('#register-error').textContent='';$('#login input[name=email]').focus()}
 function setTheme(dark){document.body.classList.toggle('dark',dark);localStorage.setItem('supportdesk-theme',dark?'dark':'light');$$('.theme-toggle').forEach(b=>b.setAttribute('aria-label',dark?'Switch to light theme':'Switch to dark theme'))}
@@ -41,7 +66,24 @@ $('#new-employee').onclick=()=>openEmployeeEditor();
 $('#employee-form').onsubmit=e=>{e.preventDefault();const b=e.target.querySelector('button.primary');run(async()=>{try{const payload=Object.fromEntries(new FormData(e.target));if(employeeMode==='create'){await api('/employees','POST',payload);toast('Employee account created. Share the temporary password securely.')}else{payload.is_active=payload.is_active==='true';delete payload.email;delete payload.password;await api('/employees/'+editingEmployeeId,'PATCH',payload);toast('Employee details updated.')}e.target.reset();$('#employee-dialog').close();await loadEmployees()}catch(err){$('#employee-form-error').textContent=err.message}},b)};
 $('#manager-transfer-button').onclick=()=>run(async()=>{const id=Number($('#manager-transfer-select').value);if(!id)throw Error('Select an active Admin to transfer Employee Manager access to.');if(!confirm('Transfer Employee Manager access? You will immediately lose access to employee administration.'))return;await api('/employees/manager','POST',{user_id:id});await signedIn(await api('/me'));toast('Employee Manager access transferred.')},$('#manager-transfer-button'));
 $('#logout').onclick=()=>run(async()=>{await api('/logout','POST',{});showLogin()});$('#new-ticket').onclick=()=>$('#create-dialog').showModal();
-$('#create').onsubmit=e=>{e.preventDefault();run(async()=>{const t=await api('/tickets','POST',Object.fromEntries(new FormData(e.target)));e.target.reset();$('#create-dialog').close();await navigate('tickets');await stats();await openTicket(t.id);toast('Ticket created successfully')},e.target.querySelector('button.primary'))};
+$('#create').onsubmit = event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  run(async () => {
+    const complaint = await api('/tickets', 'POST', Object.fromEntries(new FormData(form)));
+    form.reset();
+    $('#create-dialog').close();
+    const reference = 'SD-' + String(complaint.id).padStart(4, '0');
+    try {
+      await navigate('tickets');
+      await stats();
+      await openTicket(complaint.id);
+      toast('Complaint ' + reference + ' submitted.');
+    } catch {
+      toast('Complaint ' + reference + ' was saved. Refresh to see it.');
+    }
+  }, form.querySelector('button.primary'));
+};
 $$('.close-dialog').forEach(b=>b.onclick=()=>b.closest('dialog').close());$$('[data-section]').forEach(b=>b.onclick=()=>run(()=>navigate(b.dataset.section)));$('#attention-link').onclick=()=>run(()=>navigate('overdue'));$('#refresh').onclick=()=>run(refresh,$('#refresh'));
 $('#filters').onsubmit=e=>{e.preventDefault();offset=0;run(load)};$('#filters').onchange=()=>{offset=0;run(load)};let searchTimer;$('#filters input').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{offset=0;run(load)},300)};
 $('#prev').onclick=()=>{offset=Math.max(0,offset-12);run(load)};$('#next').onclick=()=>{offset+=12;run(load)};
